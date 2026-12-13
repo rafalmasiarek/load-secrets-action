@@ -9,12 +9,50 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        echo "${SECRETS_MAP}" | jq -r 'to_entries[] | "\(.key)=\(.value)"' >> "$GITHUB_ENV"
+
+        echo "${SECRETS_MAP}" | jq -r '
+          to_entries[] |
+          if (.value | type) == "object" then "\(.key)=\(.value.ref)" else "\(.key)=\(.value)" end
+        ' >> "$GITHUB_ENV"
+
+        echo "${SECRETS_MAP}" | jq -c '
+          to_entries[] |
+          select((.value | type) == "object") |
+          select(((.value.type // "env") | ascii_downcase) == "file") |
+          {key: .key, path: (.value.path // null)}
+        ' > "$RUNNER_TEMP/.load-secrets-files.jsonl"
 
     - name: Load secrets from 1Password
       uses: 1password/load-secrets-action@v5
       with:
         export-env: true
+
+    - name: Write file-type secrets to disk
+      shell: bash
+      run: |
+        set -euo pipefail
+        umask 077
+
+        files_list="$RUNNER_TEMP/.load-secrets-files.jsonl"
+        if [ -s "$files_list" ]; then
+          while IFS= read -r entry; do
+            key=$(jq -r '.key' <<<"$entry")
+            custom_path=$(jq -r '.path // empty' <<<"$entry")
+            value="${!key}"
+
+            if [ -n "$custom_path" ]; then
+              file_path="$custom_path"
+              mkdir -p "$(dirname "$file_path")"
+            else
+              file_path="${RUNNER_TEMP}/${key}"
+            fi
+
+            printf '%s' "$value" > "$file_path"
+            chmod 600 "$file_path"
+            echo "${key}=${file_path}" >> "$GITHUB_ENV"
+          done < "$files_list"
+        fi
+        rm -f "$files_list"
 
 branding:
   icon: 'lock'
