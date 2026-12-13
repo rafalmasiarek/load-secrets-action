@@ -27,15 +27,27 @@ env var name to `op://` reference, via the official
 
 ## SECRETS_MAP
 
-A JSON object mapping the env var name you want in later steps to the
-`op://` reference that resolves it:
+A JSON object mapping the env var name you want to the secret that
+resolves it. Each entry is either a plain `op://` string (shorthand for
+`{"type": "env", "ref": "..."}` - the value lands in that env var, same
+as before) or an object:
 
 ```json
 {
   "GPG_PRIVATE_KEY": "op://Vault/Item/private_key",
-  "PASSPHRASE": "op://Vault/Item/passphrase"
+  "PASSPHRASE": { "type": "env", "ref": "op://Vault/Item/passphrase" },
+  "SSH_KEY_FILE": { "type": "file", "ref": "op://Vault/Item/ssh_key" },
+  "TLS_CERT_FILE": { "type": "file", "ref": "op://Vault/Item/tls_cert", "path": "/custom/path" }
 }
 ```
+
+`type` (`env` or `file`, case-insensitive) - some tools (ansible-vault,
+ssh) only accept a secret as a file path, never as a raw value. `type:
+file` writes the resolved value out to a file instead (mode `0600`,
+never committed) and the env var becomes that file's path rather than
+the secret itself. `path` is optional and `file`-only - defaults to
+`$RUNNER_TEMP/<the env var's own name>` (removed once the runner is torn
+down); set it to write somewhere specific instead.
 
 `SECRETS_MAP` is not itself sensitive - it's a lookup table, not a
 value - so it belongs in a GitHub Actions
@@ -64,8 +76,8 @@ resource "github_actions_variable" "secrets_map" {
   repository    = "my-repo"
   variable_name = "SECRETS_MAP"
   value = jsonencode({
-    GPG_PRIVATE_KEY = "op://Vault/Item/private_key"
-    PASSPHRASE      = "op://Vault/Item/passphrase"
+    GPG_PRIVATE_KEY = "op://Infra/GPG/private_key"
+    PASSPHRASE      = "op://Infra/GPG/passphrase"
   })
 }
 ```
